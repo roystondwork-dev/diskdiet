@@ -44,7 +44,9 @@ func ParseAge(s string) (time.Duration, error) {
 	for suffix, unit := range map[string]time.Duration{"d": 24 * time.Hour, "w": 7 * 24 * time.Hour} {
 		if num, ok := strings.CutSuffix(s, suffix); ok {
 			f, err := strconv.ParseFloat(num, 64)
-			if err != nil || f < 0 || math.IsInf(f, 0) || math.IsNaN(f) || f > 100*365 {
+			// At most 100 years, measured in time, not in the number typed:
+			// 17000w would overflow a Duration and turn negative.
+			if err != nil || f < 0 || math.IsInf(f, 0) || math.IsNaN(f) || f*float64(unit) > float64(100*365*24*time.Hour) {
 				return 0, fmt.Errorf("invalid age %q: use a number followed by d, w or h, e.g. 30d", s)
 			}
 			return time.Duration(f * float64(unit)), nil

@@ -28,14 +28,16 @@ func TestFormatBytes(t *testing.T) {
 func TestParseAge(t *testing.T) {
 	day := 24 * time.Hour
 	ok := map[string]time.Duration{
-		"30d":   30 * day,
-		"2W":    14 * day,
-		"1.5d":  36 * time.Hour,
-		"12h":   12 * time.Hour,
-		"90m":   90 * time.Minute,
-		"0":     0,
-		"0d":    0,
-		"1h30m": 90 * time.Minute,
+		"30d":    30 * day,
+		"2W":     14 * day,
+		"1.5d":   36 * time.Hour,
+		"12h":    12 * time.Hour,
+		"90m":    90 * time.Minute,
+		"0":      0,
+		"0d":     0,
+		"1h30m":  90 * time.Minute,
+		"5200w":  5200 * 7 * day,
+		"36500d": 36500 * day,
 	}
 	if got, err := ParseAge("  2w\t"); err != nil || got != 14*day {
 		t.Errorf("ParseAge with spaces = %v, %v", got, err)
@@ -46,7 +48,7 @@ func TestParseAge(t *testing.T) {
 			t.Errorf("ParseAge(%q) = %v, %v; want %v", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"", "abc", "d", "-3d", "-1h", "xw", "40000d", "nand", "infd", "3y"} {
+	for _, in := range []string{"", "abc", "d", "-3d", "-1h", "xw", "40000d", "17000w", "5300w", "nand", "infd", "3y"} {
 		if _, err := ParseAge(in); err == nil {
 			t.Errorf("ParseAge(%q): want error", in)
 		}
