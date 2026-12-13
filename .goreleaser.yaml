@@ -144,6 +144,7 @@ winget:
       what hasn't been used lately, after showing the list and asking.
     license: MIT
     license_url: https://github.com/roystondwork-dev/diskdiet/blob/main/LICENSE
+    privacy_url: https://roystondwork-dev.github.io/diskdiet/privacy/
     copyright: Copyright (c) 2026 Royston D and diskdiet contributors
     release_notes_url: "https://github.com/roystondwork-dev/diskdiet/releases/tag/{{ .Tag }}"
     tags: [disk-space, cache, cleanup, npm, node-modules, docker, cli, developer-tools]
