@@ -193,17 +193,10 @@ pipx install diskdiet          # or: uv tool install diskdiet
 
 # Go 1.26+
 go install github.com/roystondwork-dev/diskdiet/cmd/diskdiet@latest
-
-# Homebrew (macOS, Linux)
-brew install roystondwork-dev/tap/diskdiet
-
-# Scoop (Windows)
-scoop bucket add roystondwork-dev https://github.com/roystondwork-dev/scoop-bucket
-scoop install diskdiet
-
-# winget (Windows)
-winget install roystondwork-dev.diskdiet
 ```
+
+Homebrew, Scoop and winget packages are coming soon. See the
+[install guide](docs/install.md) for current options.
 
 Archives, `.deb`, `.rpm` and `.apk` packages for amd64 and arm64 are on the
 [releases page](https://github.com/roystondwork-dev/diskdiet/releases). The checksum file
