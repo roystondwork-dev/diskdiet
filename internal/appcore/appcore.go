@@ -142,6 +142,8 @@ type Progress struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Done  bool   `json:"done"`
+	// Total is how many sources the scan measures (0 when cleaning).
+	Total int `json:"total,omitempty"`
 }
 
 func (c *Core) start() error {
@@ -190,9 +192,9 @@ func (c *Core) Scan(ctx context.Context, req ScanRequest, progress func(Progress
 	var wg sync.WaitGroup
 	for i, s := range srcs {
 		wg.Go(func() {
-			report(Progress{Phase: "scan", ID: s.ID(), Name: s.Name()})
+			report(Progress{Phase: "scan", ID: s.ID(), Name: s.Name(), Total: len(srcs)})
 			reports[i] = s.Scan(ctx, o)
-			report(Progress{Phase: "scan", ID: s.ID(), Name: s.Name(), Done: true})
+			report(Progress{Phase: "scan", ID: s.ID(), Name: s.Name(), Done: true, Total: len(srcs)})
 		})
 	}
 	wg.Wait()

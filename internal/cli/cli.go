@@ -8,8 +8,10 @@ import (
 	"io"
 	"os"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
+	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -111,6 +113,7 @@ type common struct {
 	skip      []string
 	projects  []string
 	json      bool
+	timings   bool
 }
 
 func (c *common) register(cmd *cobra.Command) {
@@ -121,6 +124,7 @@ func (c *common) register(cmd *cobra.Command) {
 	f.StringSliceVar(&c.skip, "skip", nil, "leave out these sources")
 	f.StringArrayVar(&c.projects, "projects", nil, "folder to search for node_modules (repeatable; default: your home folder)")
 	f.BoolVar(&c.json, "json", false, "print JSON")
+	f.BoolVar(&c.timings, "timings", false, "print how long each source took to scan (to standard error)")
 }
 
 // options turns flags into source options.
@@ -227,25 +231,83 @@ func newVersion(d Deps) *cobra.Command {
 	return cmd
 }
 
-// scanAll scans sources concurrently, keeping their order.
-func scanAll(ctx context.Context, d Deps, srcs []source.Source, o source.Options) []*source.Report {
+// scanAll scans sources concurrently, keeping their order. On a terminal it
+// shows which sources are still being measured; with timings it prints how
+// long each one took.
+func scanAll(ctx context.Context, d Deps, srcs []source.Source, o source.Options, timings bool) []*source.Report {
 	if d.Demo {
 		fmt.Fprintln(d.Err, "diskdiet: demo mode (DISKDIET_DEMO): made-up data, nothing is removed")
 	}
-	if d.Progress {
+	reports := make([]*source.Report, len(srcs))
+	took := make([]time.Duration, len(srcs))
+	var mu sync.Mutex
+	pending := make([]bool, len(srcs))
+	for i := range pending {
+		pending[i] = true
+	}
+	done := 0
+	show := func() {
+		if !d.Progress {
+			return
+		}
+		var waiting []string
+		for i, p := range pending {
+			if p {
+				waiting = append(waiting, srcs[i].ID())
+			}
+		}
 		// One short line, so that clearing it with \r works (a wrapped line
 		// would leave its first part behind).
-		fmt.Fprintf(d.Err, "Scanning %d sources…", len(srcs))
-		defer fmt.Fprint(d.Err, "\r\033[K")
+		line := fmt.Sprintf("Scanning: %d of %d done", done, len(srcs))
+		if len(waiting) > 0 {
+			line += ", still measuring " + strings.Join(waiting, ", ")
+		}
+		const width = 76
+		if r := []rune(line); len(r) > width {
+			line = string(r[:width-1]) + "…"
+		}
+		fmt.Fprint(d.Err, "\r\033[K"+line)
 	}
-	reports := make([]*source.Report, len(srcs))
+	show()
+	start := time.Now()
 	var wg sync.WaitGroup
 	for i, s := range srcs {
-		wg.Go(func() { reports[i] = s.Scan(ctx, o) })
+		wg.Go(func() {
+			reports[i] = s.Scan(ctx, o)
+			mu.Lock()
+			defer mu.Unlock()
+			took[i] = time.Since(start)
+			pending[i] = false
+			done++
+			show()
+		})
 	}
 	wg.Wait()
+	if d.Progress {
+		fmt.Fprint(d.Err, "\r\033[K")
+	}
+	if timings {
+		writeTimings(d.Err, srcs, took, time.Since(start))
+	}
 	return reports
 }
+
+// writeTimings lists how long each source took, slowest first.
+func writeTimings(w io.Writer, srcs []source.Source, took []time.Duration, total time.Duration) {
+	order := make([]int, len(srcs))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool { return took[order[a]] > took[order[b]] })
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintf(tw, "Scan took %s (sources run side by side):\n", seconds(total))
+	for _, i := range order {
+		fmt.Fprintf(tw, "  %s\t%s\n", srcs[i].Name(), seconds(took[i]))
+	}
+	_ = tw.Flush()
+}
+
+func seconds(d time.Duration) string { return fmt.Sprintf("%.1fs", d.Seconds()) }
 
 // NewRootCmd returns the diskdiet command tree, for generating documentation.
 func NewRootCmd(d Deps) *cobra.Command {

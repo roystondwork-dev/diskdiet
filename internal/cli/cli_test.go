@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -360,8 +361,46 @@ func TestProgress(t *testing.T) {
 		Progress: true,
 	}
 	Execute(context.Background(), d, []string{"clean", "--yes"})
-	if !strings.Contains(h.err.String(), "Scanning 4 sources") || !strings.Contains(h.err.String(), "Cleaning npm cache") {
-		t.Errorf("stderr %q", h.err.String())
+	for _, want := range []string{"Scanning: 0 of 4 done, still measuring npm, yarn", "Scanning: 4 of 4 done", "Cleaning npm cache"} {
+		if !strings.Contains(h.err.String(), want) {
+			t.Errorf("stderr lacks %q: %q", want, h.err.String())
+		}
+	}
+}
+
+func TestTimings(t *testing.T) {
+	var out, errb bytes.Buffer
+	all := []source.Source{&fakeSource{id: "npm", name: "npm cache"}, &fakeSource{id: "yarn", name: "Yarn cache"}}
+	d := Deps{
+		Sources: func() ([]source.Source, string, error) { return all, "/home/me", nil },
+		Now:     time.Now,
+		Out:     &out,
+		Err:     &errb,
+	}
+	if code := Execute(context.Background(), d, []string{"scan", "--timings"}); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	for _, want := range []string{"Scan took ", "npm cache", "Yarn cache"} {
+		if !strings.Contains(errb.String(), want) {
+			t.Errorf("timings lack %q: %q", want, errb.String())
+		}
+	}
+	if strings.Contains(out.String(), "Scan took") {
+		t.Error("timings must go to standard error, not into the output")
+	}
+}
+
+func TestProgressLineStaysShort(t *testing.T) {
+	var errb bytes.Buffer
+	srcs := make([]source.Source, 0, 30)
+	for i := range 30 {
+		srcs = append(srcs, &fakeSource{id: fmt.Sprintf("source%02d", i), name: "x"})
+	}
+	scanAll(context.Background(), Deps{Err: &errb, Progress: true}, srcs, source.Options{}, false)
+	for _, line := range strings.Split(errb.String(), "\r\033[K") {
+		if n := len([]rune(line)); n > 76 {
+			t.Errorf("progress line is %d characters: %q", n, line)
+		}
 	}
 }
 

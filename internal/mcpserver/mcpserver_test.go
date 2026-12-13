@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -291,5 +292,67 @@ func TestFreeReportsTrash(t *testing.T) {
 	out, res := call[FreeOutput](t, cs, "free_disk_space", map[string]any{"sources": []string{"node_modules"}, "move_projects_to_trash": true})
 	if res.IsError || out.TrashedBytes != 4*gb || out.Trashed != "4.0 GB" || !strings.Contains(out.Summary, "Moved 4.0 GB of project folders to the Trash") {
 		t.Fatalf("out = %+v (%s)", out, errText(res))
+	}
+}
+
+func TestScanSendsProgress(t *testing.T) {
+	a := &fakeSource{id: "npm", name: "npm cache", report: source.Report{Found: true, Bytes: gb, PrunableBytes: gb, PrunableItems: 1}}
+	b := &fakeSource{id: "yarn", name: "Yarn cache", report: source.Report{Found: true, Bytes: gb}}
+	core := appcore.New(appcore.Deps{
+		Sources: func() ([]source.Source, string, error) { return []source.Source{a, b}, "", nil },
+		Busy:    func(context.Context) (map[string]string, error) { return nil, nil },
+		Now:     time.Now,
+	})
+	st, ct := mcp.NewInMemoryTransports()
+	if _, err := New("1", core).Connect(context.Background(), st, nil); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var got []*mcp.ProgressNotificationParams
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "1"}, &mcp.ClientOptions{
+		ProgressNotificationHandler: func(_ context.Context, req *mcp.ProgressNotificationClientRequest) {
+			mu.Lock()
+			got = append(got, req.Params)
+			mu.Unlock()
+		},
+	}).Connect(context.Background(), ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cs.Close() })
+
+	params := &mcp.CallToolParams{Name: "scan_disk_usage", Arguments: map[string]any{}}
+	params.SetProgressToken("scan-1")
+	if res, err := cs.CallTool(context.Background(), params); err != nil || res.IsError {
+		t.Fatalf("scan: %v %v", err, res)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		mu.Lock()
+		n := len(got)
+		mu.Unlock()
+		if n >= 2 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 2 {
+		t.Fatalf("got %d progress notifications, want 2", len(got))
+	}
+	last := got[len(got)-1]
+	if last.ProgressToken != "scan-1" || last.Progress != 2 || last.Total != 2 || !strings.HasPrefix(last.Message, "Measured ") {
+		t.Errorf("last progress = %+v", last)
+	}
+
+	// Without a token, no notifications are sent.
+	got = nil
+	mu.Unlock()
+	call[ScanOutput](t, cs, "scan_disk_usage", nil)
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	if len(got) != 0 {
+		t.Errorf("progress sent without a token: %d", len(got))
 	}
 }

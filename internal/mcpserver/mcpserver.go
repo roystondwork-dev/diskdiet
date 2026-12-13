@@ -170,7 +170,34 @@ func validSources(ids []string) error {
 	return nil
 }
 
-func (s *server) scan(ctx context.Context, _ *mcp.CallToolRequest, in ScanInput) (*mcp.CallToolResult, ScanOutput, error) {
+// notifier sends a progress notification each time a source finishes, when
+// the client asked for progress. A big scan can take minutes; clients that see
+// progress keep waiting instead of timing out.
+func notifier(ctx context.Context, req *mcp.CallToolRequest) func(appcore.Progress) {
+	if req == nil || req.Params == nil || req.Session == nil {
+		return nil
+	}
+	token := req.Params.GetProgressToken()
+	if token == nil {
+		return nil
+	}
+	done := 0
+	return func(p appcore.Progress) {
+		if !p.Done {
+			return
+		}
+		done++
+		verb := "Measured"
+		if p.Phase == "clean" {
+			verb = "Cleaned"
+		}
+		_ = req.Session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{
+			ProgressToken: token, Progress: float64(done), Total: float64(p.Total), Message: verb + " " + p.Name,
+		})
+	}
+}
+
+func (s *server) scan(ctx context.Context, req *mcp.CallToolRequest, in ScanInput) (*mcp.CallToolResult, ScanOutput, error) {
 	days := 30
 	if in.OlderThanDays != nil {
 		days = *in.OlderThanDays
@@ -181,7 +208,7 @@ func (s *server) scan(ctx context.Context, _ *mcp.CallToolRequest, in ScanInput)
 	if err := validSources(in.Sources); err != nil {
 		return nil, ScanOutput{}, err
 	}
-	sum, err := s.core.Scan(ctx, appcore.ScanRequest{OlderThanDays: days, Volumes: in.DockerVolumes, Only: in.Sources, Projects: in.Projects}, nil)
+	sum, err := s.core.Scan(ctx, appcore.ScanRequest{OlderThanDays: days, Volumes: in.DockerVolumes, Only: in.Sources, Projects: in.Projects}, notifier(ctx, req))
 	if err != nil {
 		return nil, ScanOutput{}, fmt.Errorf("scanning: %w", err)
 	}
@@ -309,7 +336,7 @@ func (s *server) free(ctx context.Context, req *mcp.CallToolRequest, in FreeInpu
 		}
 	}
 
-	res, err := s.core.Clean(ctx, appcore.CleanRequest{IDs: in.Sources, KeepProjects: in.KeepProjects, Trash: in.Trash}, nil)
+	res, err := s.core.Clean(ctx, appcore.CleanRequest{IDs: in.Sources, KeepProjects: in.KeepProjects, Trash: in.Trash}, notifier(ctx, req))
 	s.last = nil // a scan is good for one clean
 	if errors.Is(err, appcore.ErrNoScan) {
 		return nil, FreeOutput{}, errors.New("the scan is older than 15 minutes; call scan_disk_usage again and confirm with the user")

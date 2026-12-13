@@ -76,7 +76,7 @@ func (sc *scanCmd) run(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	reports := scanAll(cmd.Context(), sc.d, srcs, o)
+	reports := scanAll(cmd.Context(), sc.d, srcs, o, sc.timings)
 	if sc.json {
 		return writeJSON(sc.d.Out, scanJSON{
 			SchemaVersion: SchemaVersion,

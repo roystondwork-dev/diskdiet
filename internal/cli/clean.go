@@ -104,7 +104,7 @@ func (cc *cleanCmd) run(cmd *cobra.Command, _ []string) error {
 	if !cc.yes && !cc.dryRun && !cc.d.Interactive {
 		return &exitError{ExitUsage, errors.New("not asking without a terminal; add --yes to clean, or --dry-run to preview")}
 	}
-	reports := scanAll(ctx, cc.d, srcs, o)
+	reports := scanAll(ctx, cc.d, srcs, o, cc.timings)
 	if len(cc.keep) > 0 {
 		keep := make([]string, 0, len(cc.keep))
 		for _, k := range cc.keep {

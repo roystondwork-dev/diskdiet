@@ -35,6 +35,7 @@ diskdiet [flags]
       --only strings           only these sources: npm, yarn, pnpm, bun, pip, uv, cargo, go, gradle, maven, playwright, cypress, xcode, simulators, cocoapods, swiftpm, android, homebrew, docker, node_modules, target
       --projects stringArray   folder to search for node_modules (repeatable; default: your home folder)
       --skip strings           leave out these sources
+      --timings                print how long each source took to scan (to standard error)
 ```
 
 ### SEE ALSO
