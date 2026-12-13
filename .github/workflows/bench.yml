@@ -1,0 +1,50 @@
+name: Scan speed
+
+# Times scans of a large fake home folder (about 470,000 files: projects with
+# node_modules, Rust targets, a OneDrive folder, an npm cache and a pnpm store)
+# with this change and with main, on each OS. Results are in the job summary.
+on:
+  pull_request:
+    paths:
+      - "internal/fsx/**"
+      - "internal/source/**"
+      - "internal/bench/**"
+      - ".github/workflows/bench.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    name: Scan speed (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build this change and main
+        shell: bash
+        run: |
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
+          go build -o "$RUNNER_TEMP/this-change$ext" ./cmd/diskdiet
+          git worktree add "$RUNNER_TEMP/main-src" origin/main
+          (cd "$RUNNER_TEMP/main-src" && go build -o "$RUNNER_TEMP/main$ext" ./cmd/diskdiet)
+          echo "EXT=$ext" >> "$GITHUB_ENV"
+      - name: Time scans
+        shell: bash
+        run: |
+          go run ./internal/bench -bin "$RUNNER_TEMP/main$EXT" -bin "$RUNNER_TEMP/this-change$EXT" \
+            -dir "$RUNNER_TEMP/fixture" | tee -a "$GITHUB_STEP_SUMMARY"

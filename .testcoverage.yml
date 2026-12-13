@@ -12,5 +12,7 @@ exclude:
     - ^cmd/diskdiet/main\.go$
     # The docs generator is not shipped code.
     - ^internal/cli/gendocs/
+    # The scan-speed benchmark is not shipped code.
+    - ^internal/bench/
     # Third-party npm packages can contain Go files (only present locally).
     - node_modules/

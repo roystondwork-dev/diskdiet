@@ -78,11 +78,18 @@ func (s *pnpmSource) Scan(ctx context.Context, o Options) *Report {
 	for _, store := range s.stores(ctx) {
 		r.Found = true
 		r.Locations = append(r.Locations, store)
-		u, _ := fsx.DirSize(ctx, store, fsx.Options{CountLinks: true})
-		r.Bytes += u.Bytes
-		r.Items += u.Files
+		// One pass over the store: its parts measured side by side, with
+		// files/ (the package contents) kept apart for what can be pruned.
+		parts, _ := fsx.Children(ctx, store, fsx.Options{CountLinks: true}, nil)
+		var files fsx.Usage
+		for _, part := range parts {
+			r.Bytes += part.Usage.Bytes
+			r.Items += part.Usage.Files
+			if filepath.Base(part.Path) == "files" {
+				files = part.Usage
+			}
+		}
 		plan.stores = append(plan.stores, store)
-		files, _ := fsx.DirSize(ctx, filepath.Join(store, "files"), fsx.Options{CountLinks: true})
 		// Only files no project links to can be pruned; the store's folders
 		// alone (4 kB each on Linux) are not something to free.
 		if files.ExclusiveFiles > 0 {

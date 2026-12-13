@@ -109,33 +109,27 @@ func (f *projectFinder) walk(ctx context.Context, roots []string) map[string][]s
 	for _, name := range skipUnderHome[f.env.GOOS] {
 		skip[filepath.Join(f.env.Home, name)] = true
 	}
+	var mu sync.Mutex
 	hits := map[string][]string{}
 	for _, root := range roots {
-		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if err != nil || !d.IsDir() {
-				if err != nil && d != nil && d.IsDir() && p != root {
-					return fs.SkipDir
-				}
-				return nil
+		_ = fsx.Walk(ctx, root, func(p string, d fs.DirEntry) bool {
+			if !d.IsDir() {
+				return false
 			}
 			if p == root {
-				return nil
+				return true
 			}
 			name := d.Name()
 			switch {
-			case name == "node_modules":
+			case name == "node_modules", name == "target" && isTarget(filepath.Dir(p)):
+				mu.Lock()
 				hits[name] = append(hits[name], p)
-				return fs.SkipDir // never look for projects inside dependencies
-			case name == "target" && isTarget(filepath.Dir(p)):
-				hits[name] = append(hits[name], p)
-				return fs.SkipDir
+				mu.Unlock()
+				return false // never look for projects inside dependencies
 			case hidden(name) || skip[p]:
-				return fs.SkipDir
+				return false
 			}
-			return nil
+			return true
 		})
 	}
 	for _, v := range hits {

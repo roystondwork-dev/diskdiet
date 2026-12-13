@@ -8,7 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -51,53 +53,49 @@ type fileID struct{ dev, ino uint64 }
 // Unreadable entries are skipped; the first such error is returned with the
 // partial result.
 func DirSize(ctx context.Context, path string, opts Options) (Usage, error) {
-	var u Usage
-	var firstErr error
-	seen := map[fileID]bool{}
-	err := filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return ctxErr
-		}
-		if err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
-			if d != nil && d.IsDir() && p != path {
-				return fs.SkipDir
-			}
-			return nil
-		}
+	var (
+		mu       sync.Mutex
+		u        Usage
+		firstErr error
+		seen     = map[fileID]bool{}
+	)
+	err := Walk(ctx, path, func(p string, d fs.DirEntry) bool {
 		info, err := d.Info()
 		if err != nil {
+			mu.Lock()
 			if firstErr == nil {
 				firstErr = err
 			}
-			return nil
+			mu.Unlock()
+			return false
 		}
 		st := stat(p, info, opts.CountLinks)
+		regular := info.Mode().IsRegular()
+		mu.Lock()
+		defer mu.Unlock()
 		if st.links > 1 && st.id != (fileID{}) {
 			if seen[st.id] {
-				return nil
+				return true
 			}
 			seen[st.id] = true
 		}
 		u.Bytes += st.bytes
-		if info.Mode().IsRegular() {
+		if regular {
 			u.Files++
 		}
 		if !opts.CountLinks || st.links <= 1 || info.IsDir() {
 			u.Exclusive += st.bytes
-			if info.Mode().IsRegular() {
+			if regular {
 				u.ExclusiveFiles++
 			}
 		}
-		return nil
+		return true
 	})
-	if err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+	if err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, fs.ErrNotExist) && u == (Usage{})) {
 		return u, err
 	}
-	if errors.Is(err, fs.ErrNotExist) {
-		return u, err
+	if firstErr == nil {
+		firstErr = err
 	}
 	return u, firstErr
 }
@@ -117,21 +115,27 @@ func Children(ctx context.Context, dir string, opts Options, skip func(name stri
 	if err != nil {
 		return nil, fmt.Errorf("listing %s: %w", dir, err)
 	}
-	var out []Entry
-	for _, de := range des {
+	if skip != nil {
+		des = slices.DeleteFunc(des, func(de fs.DirEntry) bool { return skip(de.Name()) })
+	}
+	entries := make([]*Entry, len(des))
+	each(len(des), func(i int) {
 		if ctx.Err() != nil {
-			return out, fmt.Errorf("measuring %s: %w", dir, ctx.Err())
+			return
 		}
-		if skip != nil && skip(de.Name()) {
-			continue
-		}
-		p := filepath.Join(dir, de.Name())
+		p := filepath.Join(dir, des[i].Name())
 		info, err := os.Lstat(p)
 		if err != nil {
-			continue
+			return
 		}
 		u, _ := DirSize(ctx, p, opts)
-		out = append(out, Entry{Path: p, Usage: u, Modified: info.ModTime()})
+		entries[i] = &Entry{Path: p, Usage: u, Modified: info.ModTime()}
+	})
+	var out []Entry
+	for _, e := range entries {
+		if e != nil {
+			out = append(out, *e)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return out, fmt.Errorf("measuring %s: %w", dir, err)
@@ -139,41 +143,44 @@ func Children(ctx context.Context, dir string, opts Options, skip func(name stri
 	return out, nil
 }
 
-// Files measures every regular file under dir as one Entry.
+// Files measures every regular file under dir as one Entry, sorted by path.
 func Files(ctx context.Context, dir string, opts Options) ([]Entry, error) {
+	var mu sync.Mutex
 	var out []Entry
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if err != nil {
-			if p == dir {
-				return err
-			}
-			if d != nil && d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
+	err := Walk(ctx, dir, func(p string, d fs.DirEntry) bool {
 		if !d.Type().IsRegular() {
-			return nil
+			return true
 		}
-		info, infoErr := d.Info()
-		if infoErr != nil {
-			return nil //nolint:nilerr // a file that vanished mid-walk is skipped
+		info, err := d.Info()
+		if err != nil {
+			return false // a file that vanished mid-walk is skipped
 		}
 		st := stat(p, info, opts.CountLinks)
 		u := Usage{Bytes: st.bytes, Exclusive: st.bytes, Files: 1}
 		if opts.CountLinks && st.links > 1 {
 			u.Exclusive = 0
 		}
+		mu.Lock()
 		out = append(out, Entry{Path: p, Usage: u, Modified: info.ModTime()})
-		return nil
+		mu.Unlock()
+		return false
 	})
-	if err != nil {
+	sortEntries(out)
+	if err != nil && (ctx.Err() != nil || len(out) == 0 && isRootErr(dir, err)) {
 		return out, fmt.Errorf("listing %s: %w", dir, err)
 	}
 	return out, nil
+}
+
+// isRootErr reports whether err is about dir itself rather than something
+// inside it.
+func isRootErr(dir string, err error) bool {
+	var pe *fs.PathError
+	return errors.As(err, &pe) && filepath.Clean(pe.Path) == filepath.Clean(dir)
+}
+
+func sortEntries(es []Entry) {
+	slices.SortFunc(es, func(a, b Entry) int { return strings.Compare(a.Path, b.Path) })
 }
 
 // ErrOutsideRoot is returned when asked to remove a path outside its cache.
@@ -257,38 +264,33 @@ func IsDir(path string) bool {
 
 // Find walks root and measures each folder that accept chooses as one Entry,
 // without descending into it. It never follows symlinks. The entry's age is
-// the folder's own modification time.
+// the folder's own modification time. Entries are sorted by path.
 func Find(ctx context.Context, root string, opts Options, accept func(path, name string) bool) ([]Entry, error) {
-	var out []Entry
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
+	var mu sync.Mutex
+	var found []Entry
+	err := Walk(ctx, root, func(p string, d fs.DirEntry) bool {
+		if p == root {
+			return true
 		}
-		if err != nil {
-			if p == root {
-				return err
-			}
-			if d != nil && d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if p == root || !d.IsDir() {
-			return nil
+		if !d.IsDir() {
+			return false
 		}
 		if !accept(p, d.Name()) {
-			return nil
+			return true
 		}
 		info, err := d.Info()
 		if err != nil {
-			return fs.SkipDir
+			return false
 		}
-		u, _ := DirSize(ctx, p, opts)
-		out = append(out, Entry{Path: p, Usage: u, Modified: info.ModTime()})
-		return fs.SkipDir
+		mu.Lock()
+		found = append(found, Entry{Path: p, Modified: info.ModTime()})
+		mu.Unlock()
+		return false
 	})
-	if err != nil {
-		return out, fmt.Errorf("searching %s: %w", root, err)
+	each(len(found), func(i int) { found[i].Usage, _ = DirSize(ctx, found[i].Path, opts) })
+	sortEntries(found)
+	if err != nil && (ctx.Err() != nil || len(found) == 0 && isRootErr(root, err)) {
+		return found, fmt.Errorf("searching %s: %w", root, err)
 	}
-	return out, nil
+	return found, nil
 }

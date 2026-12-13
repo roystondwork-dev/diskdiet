@@ -11,8 +11,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/roystondwork-dev/diskdiet/internal/fsx"
@@ -192,38 +194,33 @@ func scanCacache(ctx context.Context, root string, o Options) (*cacachePlan, err
 	// newest time an entry referenced each content file
 	refs := map[string]time.Time{}
 	indexDir := filepath.Join(root, "index-v5")
-	err := filepath.WalkDir(indexDir, func(p string, d fs.DirEntry, err error) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if err != nil {
-			if p == indexDir && os.IsNotExist(err) {
-				return fs.SkipDir
-			}
-			return nil
-		}
+	// Buckets are read concurrently: a big cache has hundreds of thousands,
+	// and each read waits on the disk (and on Windows, on antivirus).
+	var mu sync.Mutex
+	err := fsx.Walk(ctx, indexDir, func(p string, d fs.DirEntry) bool {
 		if !d.Type().IsRegular() {
-			return nil
+			return d.IsDir()
 		}
 		data, readErr := os.ReadFile(p) //nolint:gosec // G304: reading npm's own index files
 		if readErr != nil {
-			return nil //nolint:nilerr // an unreadable bucket is left alone
+			return false // an unreadable bucket is left alone
 		}
-		info, _ := d.Info()
 		var size int64
-		if info != nil {
+		if info, err := d.Info(); err == nil {
 			size = info.Size()
 		}
-		bp := planBucket(p, data, o, refs, root)
-		if bp != nil {
+		mu.Lock()
+		defer mu.Unlock()
+		if bp := planBucket(p, data, o, refs, root); bp != nil {
 			bp.bytes = size
 			plan.buckets = append(plan.buckets, *bp)
 		}
-		return nil
+		return false
 	})
-	if err != nil {
-		return nil, err
+	if err != nil && ctx.Err() != nil {
+		return nil, err // unreadable buckets and a missing index are not errors
 	}
+	slices.SortFunc(plan.buckets, func(a, b bucketPlan) int { return strings.Compare(a.path, b.path) })
 	contentDir := filepath.Join(root, "content-v2")
 	files, err := fsx.Files(ctx, contentDir, fsx.Options{})
 	if err != nil && !os.IsNotExist(err) {
