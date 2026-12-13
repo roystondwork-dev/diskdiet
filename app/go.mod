@@ -2,7 +2,7 @@ module github.com/roystondwork-dev/diskdiet/app
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/roystondwork-dev/diskdiet v0.0.0
