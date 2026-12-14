@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.7.3](https://github.com/roystondwork-dev/diskdiet/compare/v0.7.2...v0.7.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* **deps:** minimatch 11.0.13 in the VS Code extension ([#57](https://github.com/roystondwork-dev/diskdiet/issues/57)) ([939cb12](https://github.com/roystondwork-dev/diskdiet/commit/939cb12889eb7772b4f6712a1f1954e47a1ca416))
+
+
+### Performance
+
+* faster scans, live progress, --timings and MCP progress ([#58](https://github.com/roystondwork-dev/diskdiet/issues/58)) ([4e4265c](https://github.com/roystondwork-dev/diskdiet/commit/4e4265c89e15ec713630b89d8440ffa9ab58cf37))
+
+
+### Documentation
+
+* **readme:** mark unpublished packages ([#54](https://github.com/roystondwork-dev/diskdiet/issues/54)) ([1e0ff61](https://github.com/roystondwork-dev/diskdiet/commit/1e0ff616efea3252085631a1775f7efaba6791be))
+
+
+### Build & Release
+
+* **deps:** Bump the app-npm-deps group in /app/frontend with 4 updates ([#51](https://github.com/roystondwork-dev/diskdiet/issues/51)) ([38646e0](https://github.com/roystondwork-dev/diskdiet/commit/38646e078c16f69b355fc988e6effdea361b9e3d))
+* Go 1.27.5 and a privacy URL in the winget manifest ([#55](https://github.com/roystondwork-dev/diskdiet/issues/55)) ([69e1ad1](https://github.com/roystondwork-dev/diskdiet/commit/69e1ad1c402f385d29c636526587f9eebee91b54))
+
 ## [0.7.2](https://github.com/roystondwork-dev/diskdiet/compare/v0.7.1...v0.7.2) (2026-12-05)
 
 
