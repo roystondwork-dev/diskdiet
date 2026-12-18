@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.4](https://github.com/roystondwork-dev/diskdiet/compare/v0.7.3...v0.7.4) (2026-12-18)
+
+
+### Build & Release
+
+* **deps:** Bump the app-npm-deps group in /app/frontend with 3 updates ([#59](https://github.com/roystondwork-dev/diskdiet/issues/59)) ([59f9954](https://github.com/roystondwork-dev/diskdiet/commit/59f99543b51c5d664fc63eabab58068a9318884d))
+* **deps:** Bump the go-deps group across 2 directories with 6 updates ([#61](https://github.com/roystondwork-dev/diskdiet/issues/61)) ([d476575](https://github.com/roystondwork-dev/diskdiet/commit/d476575d8ccc1f79bc55239b06cb2a38cad053a9))
+* **deps:** Bump the vscode-npm-deps group ([#60](https://github.com/roystondwork-dev/diskdiet/issues/60)) ([f8a6b74](https://github.com/roystondwork-dev/diskdiet/commit/f8a6b748e9422ec76d6488d46e3773231de09d09))
+
 ## [0.7.3](https://github.com/roystondwork-dev/diskdiet/compare/v0.7.2...v0.7.3) (2026-12-14)
 
 
